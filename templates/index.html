@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+
+{% block title %}Marrakech Mobilité - Structure des Documents{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>Marrakech Mobilité - Structure des Documents</h1>
+
+    <div class="trees-container" style="margin-top: 50px;">
+        {% for category in categories %}
+        <div class="tree-section">
+            <h2 class="tree-title">{{ category.name }}</h2>
+            {% if category.description %}
+            <p class="category-description">{{ category.description }}</p>
+            {% endif %}
+
+            <div class="tree">
+                {% for doc in category.documents %}
+                <div class="node level-{{ doc.level }}"
+                     data-info="{{ doc.content|e }}"
+                     data-id="doc-{{ doc.id }}"
+                     data-doc-id="{{ doc.id }}"
+                     {% if doc.has_image %}data-image="{{ doc.image_path }}"{% endif %}>
+
+                    <div class="node-wrapper">
+                        <div class="node-content-wrapper">
+                            <div class="node-content">{{ doc.title }}</div>
+
+                            <!-- Status Badge -->
+                            <span class="status-badge status-{{ doc.status }}">
+                                {% if doc.status == 'ready' %}
+                                    ✓ Ready
+                                {% elif doc.status == 'ongoing' %}
+                                    ⏳ Ongoing
+                                {% else %}
+                                    ✗ Not Ready
+                                {% endif %}
+                            </span>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="node-actions">
+                            <!-- Upload Button -->
+                            <label class="btn-upload" title="Upload File">
+                                <input type="file" style="display: none;"
+                                       onchange="handleFileUpload(this, {{ doc.id }})"
+                                       accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.xls,.xlsx,.zip,.rar">
+                                <span>📤</span>
+                            </label>
+
+                            <!-- Download Button -->
+                            {% if doc.file_path %}
+                            <a href="/api/uploads/{{ doc.file_path }}"
+                               class="btn-download"
+                               title="Download File">
+                                📥
+                            </a>
+                            {% else %}
+                            <button class="btn-download btn-disabled" disabled title="No file uploaded">
+                                📥
+                            </button>
+                            {% endif %}
+
+                            <!-- Status Dropdown (Admin only) -->
+                            {% if current_user.role == 'admin' %}
+                            <select class="status-select"
+                                    onchange="updateStatus({{ doc.id }}, this.value)"
+                                    title="Update Status">
+                                <option value="not_ready" {% if doc.status == 'not_ready' %}selected{% endif %}>Not Ready</option>
+                                <option value="ongoing" {% if doc.status == 'ongoing' %}selected{% endif %}>Ongoing</option>
+                                <option value="ready" {% if doc.status == 'ready' %}selected{% endif %}>Ready</option>
+                            </select>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Info Row -->
+                    <div class="node-info">
+                        {% if doc.uploaded_by %}
+                        <span class="info-item" title="Uploaded by">
+                            👤 {{ doc.uploaded_by }}
+                            <small>({{ doc.uploaded_at }})</small>
+                        </span>
+                        {% endif %}
+
+                        {% if doc.verified_by %}
+                        <span class="info-item" title="Verified by">
+                            ✓ {{ doc.verified_by }}
+                            <small>({{ doc.verified_at }})</small>
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="info-card" id="infoCard"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Info card functionality
+    const infoCard = document.getElementById('infoCard');
+    let currentNodeId = null;
+
+    // Add click event to node content only (not actions)
+    document.querySelectorAll('.node-content').forEach(nodeContent => {
+        nodeContent.addEventListener('click', function(e) {
+            const node = this.closest('.node');
+            const info = node.getAttribute('data-info');
+            const hasImage = node.getAttribute('data-image');
+            const nodeId = node.getAttribute('data-id');
+            currentNodeId = nodeId;
+
+            if (info && info.trim() !== '') {
+                const title = this.textContent;
+
+                // Convert line breaks to <br> tags
+                const formattedInfo = info.replace(/\n/g, '<br>');
+
+                let content = `
+                    <button class="close-btn" onclick="closeInfoCard()">×</button>
+                    <h3>${title}</h3>
+                    <p>${formattedInfo}</p>
+                `;
+
+                if (hasImage) {
+                    content += '<img src="/static/uploads/' + hasImage + '" alt="Image">';
+                }
+
+                infoCard.innerHTML = content;
+                infoCard.classList.add('active');
+
+                const rect = node.getBoundingClientRect();
+                let left = rect.right + 20;
+                let top = rect.top;
+
+                if (left + 600 > window.innerWidth) {
+                    left = rect.left - 620;
+                }
+
+                if (left < 10) {
+                    left = 10;
+                }
+
+                if (top + 400 > window.innerHeight) {
+                    top = window.innerHeight - 410;
+                }
+
+                if (top < 10) {
+                    top = 10;
+                }
+
+                infoCard.style.left = left + 'px';
+                infoCard.style.top = top + 'px';
+            }
+        });
+    });
+
+    function closeInfoCard() {
+        infoCard.classList.remove('active');
+        currentNodeId = null;
+    }
+
+    // Close card when clicking outside
+    document.addEventListener('click', function(e) {
+        if (infoCard.classList.contains('active') &&
+            !infoCard.contains(e.target) &&
+            !e.target.closest('.node-content')) {
+            closeInfoCard();
+        }
+    });
+
+    // File upload handler
+    function handleFileUpload(input, docId) {
+        if (input.files && input.files[0]) {
+            const file = input.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+
+            // Show loading indicator
+            const uploadBtn = input.parentElement;
+            const originalText = uploadBtn.innerHTML;
+            uploadBtn.innerHTML = '<span>⏳</span>';
+            uploadBtn.style.opacity = '0.5';
+
+            fetch(`/api/documents/${docId}/upload`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.message) {
+                    showNotification('File uploaded successfully!', 'success');
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showNotification(data.error || 'Upload failed', 'error');
+                    uploadBtn.innerHTML = originalText;
+                    uploadBtn.style.opacity = '1';
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('Upload failed. Please try again.', 'error');
+                uploadBtn.innerHTML = originalText;
+                uploadBtn.style.opacity = '1';
+            });
+        }
+    }
+
+    // Update status handler
+    function updateStatus(docId, newStatus) {
+        fetch(`/api/documents/${docId}/status`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ status: newStatus })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.message) {
+                showNotification('Status updated successfully!', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showNotification(data.error || 'Update failed', 'error');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            showNotification('Status update failed. Please try again.', 'error');
+        });
+    }
+
+    // Notification helper
+    function showNotification(message, type) {
+        const notification = document.createElement('div');
+        notification.className = `alert alert-${type}`;
+        notification.innerHTML = `
+            ${message}
+            <button class="alert-close" onclick="this.parentElement.remove()">×</button>
+        `;
+
+        const container = document.querySelector('.flash-messages') || createFlashContainer();
+        container.appendChild(notification);
+
+        setTimeout(() => {
+            notification.style.opacity = '0';
+            setTimeout(() => notification.remove(), 300);
+        }, 5000);
+    }
+
+    function createFlashContainer() {
+        const container = document.createElement('div');
+        container.className = 'flash-messages';
+        document.body.appendChild(container);
+        return container;
+    }
+</script>
+{% endblock %}

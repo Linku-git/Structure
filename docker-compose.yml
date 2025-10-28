@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: marrakech_mobilite_db
+    environment:
+      POSTGRES_DB: marrakech_mobilite
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: marrakech_mobilite_web
+    command: gunicorn --bind 0.0.0.0:5000 --workers 4 --timeout 120 "app:create_app()"
+    volumes:
+      - .:/app
+      - uploads:/app/uploads
+    ports:
+      - "5000:5000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/marrakech_mobilite
+      - SECRET_KEY=your-secret-key-change-in-production
+      - FLASK_ENV=development
+    depends_on:
+      db:
+        condition: service_healthy
+
+  adminer:
+    image: adminer:latest
+    container_name: marrakech_mobilite_adminer
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+
+volumes:
+  postgres_data:
+  uploads:
